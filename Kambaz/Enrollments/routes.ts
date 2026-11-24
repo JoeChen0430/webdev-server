@@ -1,9 +1,9 @@
 import EnrollmentsDao from "./dao";
 
-// 5.4.8 On your own — enroll / unenroll, URL shape /api/users/:uid/courses/:cid
-// (uid may be "current" = the signed-in user in the session)
-export default function EnrollmentRoutes(app, db) {
-  const dao = EnrollmentsDao(db);
+// 6.4.3.4 / 6.4.3.5 On your own — enroll, unenroll, and the users of one course.
+// uid may be "current" = the signed-in user in the session.
+export default function EnrollmentRoutes(app) {
+  const dao = EnrollmentsDao();
 
   // Turns "current" into the session user's _id; responds 401 and returns null if nobody is signed in.
   const resolveUserId = (req, res) => {
@@ -17,20 +17,21 @@ export default function EnrollmentRoutes(app, db) {
     return currentUser._id;
   };
 
-  const enrollUserInCourse = (req, res) => {
+  const enrollUserInCourse = async (req, res) => {
     const userId = resolveUserId(req, res);
     if (!userId) return;
-    res.json(dao.enrollUserInCourse(userId, req.params.cid));
+    const enrollment = await dao.enrollUserInCourse(userId, req.params.cid);
+    res.send(enrollment);
   };
-  const unenrollUserFromCourse = (req, res) => {
+  const unenrollUserFromCourse = async (req, res) => {
     const userId = resolveUserId(req, res);
     if (!userId) return;
-    dao.unenrollUserFromCourse(userId, req.params.cid);
-    res.sendStatus(200);
+    const status = await dao.unenrollUserFromCourse(userId, req.params.cid);
+    res.send(status);
   };
-  // People table (5.4.9): everyone enrolled in a course
-  const findUsersForCourse = (req, res) => {
-    res.json(dao.findUsersForCourse(req.params.cid));
+  const findUsersForCourse = async (req, res) => {
+    const users = await dao.findUsersForCourse(req.params.cid);
+    res.json(users);
   };
 
   app.post("/api/users/:uid/courses/:cid", enrollUserInCourse);

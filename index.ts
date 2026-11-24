@@ -3,20 +3,27 @@ import express from "express";
 import cors from "cors";
 import session from "express-session";
 import type { SessionOptions } from "express-session";
-import db from "./Kambaz/Database/index";
+import mongoose from "mongoose";
 import Hello from "./Hello";
 import Lab5 from "./Lab5/index";
+import Lab6 from "./Lab6/index";
 import UserRoutes from "./Kambaz/Users/routes";
 import CourseRoutes from "./Kambaz/Courses/routes";
 import ModuleRoutes from "./Kambaz/Modules/routes";
 import AssignmentRoutes from "./Kambaz/Assignments/routes";
 import EnrollmentRoutes from "./Kambaz/Enrollments/routes";
 
+// 0) Connect to MongoDB before any route can run a query.
+//    Locally: mongodb://127.0.0.1:27017/kambaz. On Render: the Atlas URI (with /kambaz in the path).
+const CONNECTION_STRING =
+  process.env.DATABASE_CONNECTION_STRING || "mongodb://127.0.0.1:27017/kambaz";
+await mongoose.connect(CONNECTION_STRING);
+
 const app = express();
 
 // 1) CORS first: allow cookies, and only from the React app's origin.
 //    CLIENT_URL may list several origins separated by commas
-//    (e.g. the Vercel production URL and the a5 branch preview URL).
+//    (e.g. the Vercel production URL and the a6 branch preview URL).
 const allowedOrigins = (process.env.CLIENT_URL || "http://localhost:3000")
   .split(",")
   .map((origin) => origin.trim().replace(/\/$/, ""));
@@ -48,12 +55,22 @@ app.use(session(sessionOptions));
 app.use(express.json());
 
 // 4) Routes
-UserRoutes(app, db);
-CourseRoutes(app, db);
-ModuleRoutes(app, db);
-AssignmentRoutes(app, db);
-EnrollmentRoutes(app, db);
+UserRoutes(app);
+CourseRoutes(app);
+ModuleRoutes(app);
+AssignmentRoutes(app);
+EnrollmentRoutes(app);
 Lab5(app);
+Lab6(app);
 Hello(app);
+
+// 5) Express 5 forwards rejected promises from async handlers here.
+//    Bad input (validation, a bad id, a duplicate unique username) is a 400, anything else a 500.
+app.use((err, req, res, next) => {
+  const badRequest =
+    err.name === "ValidationError" || err.name === "CastError" || err.code === 11000;
+  if (!badRequest) console.error(err);
+  res.status(badRequest ? 400 : 500).json({ message: err.message });
+});
 
 app.listen(process.env.PORT || 4000);

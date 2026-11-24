@@ -1,34 +1,34 @@
 import ModulesDao from "./dao";
 
-// Nested in the UI, flat on the server:
+// Nested in the UI, flat on the server (same URLs as Chapter 5):
 //   GET/POST   /api/courses/:courseId/modules
 //   PUT/DELETE /api/modules/:moduleId
-export default function ModuleRoutes(app, db) {
-  const dao = ModulesDao(db);
+export default function ModuleRoutes(app) {
+  const dao = ModulesDao();
 
-  const findModulesForCourse = (req, res) => {
+  const findModulesForCourse = async (req, res) => {
     const { courseId } = req.params;
-    res.json(dao.findModulesForCourse(courseId));
+    const modules = await dao.findModulesForCourse(courseId);
+    res.json(modules);
   };
-  const createModuleForCourse = (req, res) => {
+  const createModuleForCourse = async (req, res) => {
     const { courseId } = req.params;
-    const module = { ...req.body, course: courseId };
-    const newModule = dao.createModule(module);
-    res.json(newModule);
+    const created = await dao.createModule({ ...req.body, course: courseId });
+    res.json(created);
   };
-  const deleteModule = (req, res) => {
-    const { moduleId } = req.params;
-    dao.deleteModule(moduleId);
-    res.sendStatus(200);
+  const deleteModule = async (req, res) => {
+    const status = await dao.deleteModule(req.params.moduleId);
+    res.send(status);
   };
-  const updateModule = (req, res) => {
+  // Responds with the saved module so the client can swap it into its store.
+  const updateModule = async (req, res) => {
     const { moduleId } = req.params;
-    const module = dao.updateModule(moduleId, req.body);
-    if (!module) {
+    const status = await dao.updateModule(moduleId, req.body);
+    if (status.matchedCount === 0) {
       res.status(404).json({ message: `Unable to update Module with ID ${moduleId}` });
       return;
     }
-    res.json(module);
+    res.json(await dao.findModuleById(moduleId));
   };
 
   app.get("/api/courses/:courseId/modules", findModulesForCourse);

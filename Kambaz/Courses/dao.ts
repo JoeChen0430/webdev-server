@@ -1,44 +1,29 @@
 import { v4 as uuidv4 } from "uuid";
+import model from "./model";
 
-export default function CoursesDao(db) {
+// Only the course documents — enrollments are handled by the Enrollments DAO.
+export default function CoursesDao() {
   function findAllCourses() {
-    return db.courses;
+    return model.find();
   }
   function findCourseById(courseId) {
-    return db.courses.find((course) => course._id === courseId);
-  }
-  function findCoursesForEnrolledUser(userId) {
-    const { courses, enrollments } = db;
-    return courses.filter((course) =>
-      enrollments.some(
-        (enrollment) =>
-          enrollment.user === userId && enrollment.course === course._id,
-      ),
-    );
+    return model.findById(courseId);
   }
   function createCourse(course) {
+    // The client's "new course" template carries _id "0"; always replace it.
     const newCourse = { ...course, _id: uuidv4() };
-    db.courses = [...db.courses, newCourse];
-    return newCourse;
+    return model.create(newCourse);
   }
-  // Removes the course and every enrollment pointing at it.
   function deleteCourse(courseId) {
-    const { courses, enrollments } = db;
-    db.courses = courses.filter((course) => course._id !== courseId);
-    db.enrollments = enrollments.filter(
-      (enrollment) => enrollment.course !== courseId,
-    );
+    return model.deleteOne({ _id: courseId });
   }
   function updateCourse(courseId, courseUpdates) {
-    const course = findCourseById(courseId);
-    if (!course) return undefined;
-    Object.assign(course, courseUpdates, { _id: courseId });
-    return course;
+    const { _id, ...updates } = courseUpdates;
+    return model.updateOne({ _id: courseId }, { $set: updates });
   }
   return {
     findAllCourses,
     findCourseById,
-    findCoursesForEnrolledUser,
     createCourse,
     deleteCourse,
     updateCourse,

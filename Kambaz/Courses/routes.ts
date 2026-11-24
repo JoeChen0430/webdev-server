@@ -1,14 +1,24 @@
 import CoursesDao from "./dao";
 import EnrollmentsDao from "../Enrollments/dao";
 
-export default function CourseRoutes(app, db) {
-  const dao = CoursesDao(db);
-  const enrollmentsDao = EnrollmentsDao(db);
+export default function CourseRoutes(app) {
+  const dao = CoursesDao();
+  const enrollmentsDao = EnrollmentsDao();
 
-  const findAllCourses = (req, res) => {
-    res.json(dao.findAllCourses());
+  const findAllCourses = async (req, res) => {
+    const courses = await dao.findAllCourses();
+    res.send(courses);
   };
-  const findCoursesForEnrolledUser = (req, res) => {
+  const findCourseById = async (req, res) => {
+    const course = await dao.findCourseById(req.params.courseId);
+    if (!course) {
+      res.status(404).json({ message: `Unable to find Course with ID ${req.params.courseId}` });
+      return;
+    }
+    res.json(course);
+  };
+  // Dashboard: courses the user is enrolled in (populate through enrollments).
+  const findCoursesForEnrolledUser = async (req, res) => {
     let { userId } = req.params;
     if (userId === "current") {
       const currentUser = req.session["currentUser"];
@@ -18,48 +28,52 @@ export default function CourseRoutes(app, db) {
       }
       userId = currentUser._id;
     }
-    res.json(dao.findCoursesForEnrolledUser(userId));
+    const courses = await enrollmentsDao.findCoursesForUser(userId);
+    res.json(courses);
   };
-  // 5.4.5.2 — create a course and enroll its creator (requires a signed-in user)
-  const createCourse = (req, res) => {
+  // POST /api/users/current/courses — create a course and enroll its creator.
+  const createCourseForCurrentUser = async (req, res) => {
     const currentUser = req.session["currentUser"];
     if (!currentUser) {
       res.sendStatus(401);
       return;
     }
-    const newCourse = dao.createCourse(req.body);
-    enrollmentsDao.enrollUserInCourse(currentUser._id, newCourse._id);
+    const newCourse = await dao.createCourse(req.body);
+    await enrollmentsDao.enrollUserInCourse(currentUser._id, newCourse._id);
     res.json(newCourse);
   };
-  // POST /api/courses — the book's sample Dashboard posts here without a session;
-  // still enroll the creator when someone is signed in.
-  const createCourseAnonymous = (req, res) => {
-    const newCourse = dao.createCourse(req.body);
+  // POST /api/courses — the book's Dashboard posts here; enroll the creator when signed in.
+  const createCourse = async (req, res) => {
+    const newCourse = await dao.createCourse(req.body);
     const currentUser = req.session["currentUser"];
     if (currentUser) {
-      enrollmentsDao.enrollUserInCourse(currentUser._id, newCourse._id);
+      await enrollmentsDao.enrollUserInCourse(currentUser._id, newCourse._id);
     }
     res.json(newCourse);
   };
-  const deleteCourse = (req, res) => {
+  // Unenroll everyone first so no enrollment is left pointing at a missing course.
+  const deleteCourse = async (req, res) => {
     const { courseId } = req.params;
-    dao.deleteCourse(courseId);
-    res.sendStatus(200);
+    await enrollmentsDao.unenrollAllUsersFromCourse(courseId);
+    const status = await dao.deleteCourse(courseId);
+    res.send(status);
   };
-  const updateCourse = (req, res) => {
+  // Responds with the saved course (not just the status) so the client can put it in its store.
+  const updateCourse = async (req, res) => {
     const { courseId } = req.params;
-    const course = dao.updateCourse(courseId, req.body);
-    if (!course) {
+    const status = await dao.updateCourse(courseId, req.body);
+    if (status.matchedCount === 0) {
       res.status(404).json({ message: `Unable to update Course with ID ${courseId}` });
       return;
     }
-    res.json(course);
+    res.json(await dao.findCourseById(courseId));
   };
 
   app.get("/api/courses", findAllCourses);
-  app.post("/api/courses", createCourseAnonymous);
+  app.post("/api/courses", createCourse);
+  app.get("/api/courses/:courseId", findCourseById);
   app.put("/api/courses/:courseId", updateCourse);
   app.delete("/api/courses/:courseId", deleteCourse);
   app.get("/api/users/:userId/courses", findCoursesForEnrolledUser);
-  app.post("/api/users/current/courses", createCourse);
+  app.post("/api/users/current/courses", createCourseForCurrentUser);
 }
