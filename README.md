@@ -66,22 +66,51 @@ The client's Lab 6 demos call these when `NEXT_PUBLIC_USE_EXPRESS_LAB6=1`.
 
 ### Kambaz (MongoDB)
 
+Who may do what is decided on the server from the session role (`Kambaz/auth.ts`):
+401 = not signed in, 403 = wrong role. Reads of course content stay open.
+
 | Method | Path | Notes |
 | --- | --- | --- |
-| POST | `/api/users/signup` `/signin` `/signout` `/profile` | session-based; 400 / 401 on failure |
+| POST | `/api/users/signup` `/signin` `/signout` `/profile` | session-based; 400 / 401 on failure. Signup role: FACULTY or STUDENT (anything else → STUDENT) |
 | GET | `/api/users[?role=FACULTY \| ?name=thor]` | Users screen: all, by role, or by partial first/last name |
-| POST | `/api/users` | create user |
-| GET, PUT, DELETE | `/api/users/:userId` | PUT responds with the saved user; DELETE also removes the user's enrollments |
-| GET | `/api/users/:userId/courses` | enrolled courses (populate); `current` = signed-in user (401 if none) |
-| POST | `/api/users/current/courses` | create course + enroll creator (401 if not signed in) |
-| POST, DELETE | `/api/users/:uid/courses/:cid` | enroll / unenroll (`uid` may be `current`) |
-| GET, POST | `/api/courses` | |
-| GET, PUT, DELETE | `/api/courses/:courseId` | PUT responds with the saved course; DELETE also removes its enrollments |
+| POST | `/api/users` | ADMIN only |
+| GET | `/api/users/:userId` | |
+| PUT | `/api/users/:userId` | yourself or ADMIN; only ADMIN can change `role`. Responds with the saved user |
+| DELETE | `/api/users/:userId` | ADMIN only; also removes the user's enrollments and attempts |
+| GET | `/api/users/:userId/courses` | Dashboard. `current` = signed-in user (401 if none): FACULTY → authored + enrolled, others → enrolled |
+| POST | `/api/users/current/courses` | FACULTY: create course (author = you) + enroll you |
+| POST, DELETE | `/api/users/:uid/courses/:cid` | enroll / unenroll. `uid` = `current` or your own id; FACULTY / ADMIN may pass anyone's |
+| GET | `/api/courses` | all courses (students browse to enroll) |
+| POST | `/api/courses` | FACULTY: same as `/api/users/current/courses` |
+| GET | `/api/courses/:courseId` | |
+| PUT, DELETE | `/api/courses/:courseId` | FACULTY. PUT responds with the saved course; DELETE also removes its enrollments, quizzes, attempts |
 | GET | `/api/courses/:cid/users` | People: users enrolled in a course (populate) |
-| GET, POST | `/api/courses/:courseId/modules` | |
-| PUT, DELETE | `/api/modules/:moduleId` | PUT responds with the saved module |
-| GET, POST | `/api/courses/:courseId/assignments` | |
-| GET, PUT, DELETE | `/api/assignments/:assignmentId` | PUT responds with the saved assignment |
+| GET / POST | `/api/courses/:courseId/modules` | POST: FACULTY |
+| PUT, DELETE | `/api/modules/:moduleId` | FACULTY. PUT responds with the saved module |
+| GET / POST | `/api/courses/:courseId/assignments` | POST: FACULTY |
+| GET / PUT, DELETE | `/api/assignments/:assignmentId` | PUT, DELETE: FACULTY. PUT responds with the saved assignment |
+
+### Quizzes (final project — see `docs/api-contract.md`)
+
+All need a signed-in user. Writes are FACULTY only. FACULTY get full questions; everyone else
+gets them with the answers stripped and without `accessCode`, and only for published quizzes
+(an unpublished one is a 404). `points` is always computed from the questions.
+
+| Method | Path | Notes |
+| --- | --- | --- |
+| GET / POST | `/api/courses/:cid/quizzes` | POST: FACULTY, creates with defaults, responds with the quiz |
+| GET | `/api/quizzes/:qid` | |
+| PUT, DELETE | `/api/quizzes/:qid` | FACULTY. PUT = metadata (a `questions` array is accepted too); DELETE also removes attempts |
+| PUT | `/api/quizzes/:qid/publish` | FACULTY, body `{ published: Boolean }` |
+| GET / POST | `/api/quizzes/:qid/questions` | POST: FACULTY, appends, responds with the new question |
+| PUT, DELETE | `/api/quizzes/:qid/questions/:questionId` | FACULTY. PUT merges into the question and responds with it |
+| POST | `/api/quizzes/:qid/attempts` | start: checks access code, available/until, attempt limit (403). Resumes an unsubmitted attempt |
+| PUT | `/api/attempts/:aid` | submit `{ answers: [{ question, answer }] }`; graded on the server; once only |
+| GET | `/api/quizzes/:qid/attempts` | my attempts, oldest first |
+| GET | `/api/quizzes/:qid/attempts/latest` | my latest attempt (404 if none) |
+
+Every attempt response carries `questions`: stripped while in progress, full once submitted.
+FACULTY Preview uses the same attempt routes but is kept in the session, not in `attempts`.
 
 Passwords are never returned (`select: false`). Bad input (validation error, duplicate
 username) responds 400 with `{ message }`.

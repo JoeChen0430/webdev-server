@@ -15,6 +15,9 @@ const courseSchema = new mongoose.Schema(
     department: String,
     term: String,
     image: String,
+    // user._id of the FACULTY who created the course (contract §2). Set by the server from
+    // the session, never from the body. The seed courses have none.
+    author: String,
   },
   { collection: "courses" },
 );

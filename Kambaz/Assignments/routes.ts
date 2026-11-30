@@ -1,4 +1,5 @@
 import AssignmentsDao from "./dao";
+import { requireFaculty } from "../auth";
 
 // Same URLs as Chapter 5 — the handlers now await the model:
 //   GET/POST       /api/courses/:courseId/assignments
@@ -39,9 +40,10 @@ export default function AssignmentRoutes(app) {
     res.json(await dao.findAssignmentById(assignmentId));
   };
 
+  // Students read course content; only FACULTY edit it (contract §6).
   app.get("/api/courses/:courseId/assignments", findAssignmentsForCourse);
-  app.post("/api/courses/:courseId/assignments", createAssignmentForCourse);
+  app.post("/api/courses/:courseId/assignments", requireFaculty, createAssignmentForCourse);
   app.get("/api/assignments/:assignmentId", findAssignmentById);
-  app.put("/api/assignments/:assignmentId", updateAssignment);
-  app.delete("/api/assignments/:assignmentId", deleteAssignment);
+  app.put("/api/assignments/:assignmentId", requireFaculty, updateAssignment);
+  app.delete("/api/assignments/:assignmentId", requireFaculty, deleteAssignment);
 }

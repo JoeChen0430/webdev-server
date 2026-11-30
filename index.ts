@@ -12,6 +12,8 @@ import CourseRoutes from "./Kambaz/Courses/routes";
 import ModuleRoutes from "./Kambaz/Modules/routes";
 import AssignmentRoutes from "./Kambaz/Assignments/routes";
 import EnrollmentRoutes from "./Kambaz/Enrollments/routes";
+import QuizRoutes from "./Kambaz/Quizzes/routes";
+import AttemptRoutes from "./Kambaz/Attempts/routes";
 
 // 0) Connect to MongoDB before any route can run a query.
 //    Locally: mongodb://127.0.0.1:27017/kambaz. On Render: the Atlas URI (with /kambaz in the path).
@@ -60,6 +62,8 @@ CourseRoutes(app);
 ModuleRoutes(app);
 AssignmentRoutes(app);
 EnrollmentRoutes(app);
+QuizRoutes(app);
+AttemptRoutes(app);
 Lab5(app);
 Lab6(app);
 Hello(app);

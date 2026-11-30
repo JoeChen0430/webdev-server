@@ -1,10 +1,13 @@
 import UsersDao from "./dao";
 import EnrollmentsDao from "../Enrollments/dao";
+import AttemptsDao from "../Attempts/dao";
+import { ROLES, SIGNUP_ROLES, currentUserOf, requireAdmin, requireSignedIn } from "../auth";
 
 // Every handler is async and awaits the DAO, so Express never answers before MongoDB does.
 export default function UserRoutes(app) {
   const dao = UsersDao();
   const enrollmentsDao = EnrollmentsDao();
+  const attemptsDao = AttemptsDao();
 
   // ---------- account ----------
   const signup = async (req, res) => {
@@ -13,7 +16,9 @@ export default function UserRoutes(app) {
       res.status(400).json({ message: "Username already taken" });
       return;
     }
-    const currentUser = await dao.createUser(req.body);
+    // People pick FACULTY or STUDENT themselves; anything else (ADMIN, missing) becomes STUDENT.
+    const role = SIGNUP_ROLES.includes(req.body.role) ? req.body.role : ROLES.STUDENT;
+    const currentUser = await dao.createUser({ ...req.body, role });
     req.session["currentUser"] = currentUser;
     res.json(currentUser);
   };
@@ -66,9 +71,19 @@ export default function UserRoutes(app) {
     const user = await dao.createUser(req.body);
     res.json(user);
   };
+  // You may edit yourself (Profile); only ADMIN may edit others or change anyone's role.
+  // Otherwise a student could PUT { role: "FACULTY" } on themselves and the session would follow.
   const updateUser = async (req, res) => {
     const { userId } = req.params;
-    const status = await dao.updateUser(userId, req.body);
+    const me = currentUserOf(req);
+    const isAdmin = me.role === ROLES.ADMIN;
+    if (!isAdmin && me._id !== userId) {
+      res.status(403).json({ message: "You can only edit your own profile" });
+      return;
+    }
+    const { role, ...rest } = req.body;
+    const updates = isAdmin ? req.body : rest;
+    const status = await dao.updateUser(userId, updates);
     if (status.matchedCount === 0) {
       res.status(404).json({ message: `Unable to update User with ID ${userId}` });
       return;
@@ -84,8 +99,9 @@ export default function UserRoutes(app) {
   };
   const deleteUser = async (req, res) => {
     const { userId } = req.params;
-    // Remove the user's enrollments too, so no enrollment points at a missing user.
+    // Remove the user's enrollments and quiz attempts too, so nothing points at a missing user.
     await enrollmentsDao.unenrollUserFromAllCourses(userId);
+    await attemptsDao.deleteAttemptsForUser(userId);
     const status = await dao.deleteUser(userId);
     res.json(status);
   };
@@ -95,8 +111,8 @@ export default function UserRoutes(app) {
   app.post("/api/users/signout", signout);
   app.post("/api/users/profile", profile);
   app.get("/api/users", findAllUsers);
-  app.post("/api/users", createUser);
+  app.post("/api/users", requireAdmin, createUser);
   app.get("/api/users/:userId", findUserById);
-  app.put("/api/users/:userId", updateUser);
-  app.delete("/api/users/:userId", deleteUser);
+  app.put("/api/users/:userId", requireSignedIn, updateUser);
+  app.delete("/api/users/:userId", requireAdmin, deleteUser);
 }

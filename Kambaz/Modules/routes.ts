@@ -1,4 +1,5 @@
 import ModulesDao from "./dao";
+import { requireFaculty } from "../auth";
 
 // Nested in the UI, flat on the server (same URLs as Chapter 5):
 //   GET/POST   /api/courses/:courseId/modules
@@ -31,8 +32,9 @@ export default function ModuleRoutes(app) {
     res.json(await dao.findModuleById(moduleId));
   };
 
+  // Students read course content; only FACULTY edit it (contract §6).
   app.get("/api/courses/:courseId/modules", findModulesForCourse);
-  app.post("/api/courses/:courseId/modules", createModuleForCourse);
-  app.delete("/api/modules/:moduleId", deleteModule);
-  app.put("/api/modules/:moduleId", updateModule);
+  app.post("/api/courses/:courseId/modules", requireFaculty, createModuleForCourse);
+  app.delete("/api/modules/:moduleId", requireFaculty, deleteModule);
+  app.put("/api/modules/:moduleId", requireFaculty, updateModule);
 }
