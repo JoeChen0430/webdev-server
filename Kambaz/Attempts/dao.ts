@@ -9,9 +9,6 @@ export default function AttemptsDao() {
   const findAttemptsForQuizAndUser = (quizId, userId) =>
     model.find({ quiz: quizId, user: userId }).sort({ attemptNumber: 1 }).lean();
 
-  const findLatestAttempt = (quizId, userId) =>
-    model.findOne({ quiz: quizId, user: userId }).sort({ attemptNumber: -1 }).lean();
-
   const findInProgressAttempt = (quizId, userId) =>
     model.findOne({ quiz: quizId, user: userId, submittedAt: null }).lean();
 
@@ -42,7 +39,6 @@ export default function AttemptsDao() {
   return {
     countAttempts,
     findAttemptsForQuizAndUser,
-    findLatestAttempt,
     findInProgressAttempt,
     findAttemptForUser,
     createAttempt,

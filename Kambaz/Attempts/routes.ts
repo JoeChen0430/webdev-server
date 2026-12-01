@@ -2,7 +2,15 @@ import { v4 as uuidv4 } from "uuid";
 import AttemptsDao from "./dao";
 import QuizzesDao from "../Quizzes/dao";
 import { currentUserOf, isFaculty, requireSignedIn } from "../auth";
-import { canSeeQuiz, stripQuestion, totalPoints } from "../Quizzes/projection";
+import {
+  attemptLimit,
+  attemptQuestions,
+  canSeeQuiz,
+  canStillAnswer,
+  quizClosed,
+  stripQuestion,
+  totalPoints,
+} from "../Quizzes/projection";
 import { gradeAnswers } from "./grading";
 
 // Contract §2 — Attempts. You only ever see your own attempts (rule 10): every lookup is
@@ -22,12 +30,17 @@ const startView = (attempt, quiz) => ({
   questions: (quiz.questions ?? []).map(stripQuestion),
 });
 
-// Contract §5: in progress → stripped questions; submitted → full questions, next to the
-// attempt's own answers[].correct / pointsEarned.
-const attemptView = (attempt, quiz) => ({
+// Contract §5: in progress → stripped questions; submitted → full questions only once the
+// user cannot answer the quiz again and Show Correct Answers allows it (see attemptQuestions).
+// The attempt's own answers[].correct / pointsEarned and score are always included.
+const attemptView = (attempt, quiz, canAnswerAgain) => ({
   ...attempt,
-  questions: attempt.submittedAt ? (quiz.questions ?? []) : (quiz.questions ?? []).map(stripQuestion),
+  questions: attemptQuestions(attempt, quiz, canAnswerAgain),
 });
+
+// A FACULTY preview is not in the attempts collection, so there is nothing to count: it
+// counts as unable to answer again and follows showCorrectAnswers alone (contract §5).
+const PREVIEW_CAN_ANSWER_AGAIN = false;
 
 const forbidden = (res, message) => res.status(403).json({ message });
 
@@ -108,7 +121,7 @@ export default function AttemptRoutes(app) {
       forbidden(res, `This quiz is not available until ${new Date(quiz.availableDate).toISOString()}`);
       return;
     }
-    if (quiz.untilDate && now > new Date(quiz.untilDate)) {
+    if (quizClosed(quiz, now)) {
       forbidden(res, "This quiz is closed");
       return;
     }
@@ -122,7 +135,7 @@ export default function AttemptRoutes(app) {
     };
 
     // Rule 5: attempts already made >= allowed → refuse. Without Multiple Attempts the limit is 1.
-    const limit = quiz.multipleAttempts ? Math.max(1, Number(quiz.howManyAttempts) || 1) : 1;
+    const limit = attemptLimit(quiz);
     const count = await dao.countAttempts(quiz._id, me._id);
     if (count >= limit) {
       await resumeOrRefuse(`No attempts left (${count} of ${limit} used)`);
@@ -171,7 +184,7 @@ export default function AttemptRoutes(app) {
         submittedAt: new Date(),
       };
       savePreview(req, submitted);
-      res.json(attemptView(submitted, quiz));
+      res.json(attemptView(submitted, quiz, PREVIEW_CAN_ANSWER_AGAIN));
       return;
     }
 
@@ -195,33 +208,39 @@ export default function AttemptRoutes(app) {
       forbidden(res, "This attempt was already submitted"); // lost a race with another submit
       return;
     }
-    res.json(attemptView(saved, quiz));
+    const mine = await dao.findAttemptsForQuizAndUser(quiz._id, me._id); // includes `saved`
+    res.json(attemptView(saved, quiz, canStillAnswer(quiz, mine)));
   };
 
   // ---------- GET — my attempts ----------
-  const myAttempts = async (req, quiz) =>
-    isFaculty(currentUserOf(req))
-      ? previewsForQuiz(req, quiz._id)
-      : dao.findAttemptsForQuizAndUser(quiz._id, currentUserOf(req)._id); // rule 10
+  // All of them, oldest first, plus whether the user can still answer the quiz. Even the
+  // "latest" route loads all (at most howManyAttempts), since that decision needs them.
+  const myAttempts = async (req, quiz) => {
+    const me = currentUserOf(req);
+    if (isFaculty(me)) {
+      return { attempts: previewsForQuiz(req, quiz._id), canAnswerAgain: PREVIEW_CAN_ANSWER_AGAIN };
+    }
+    const attempts = await dao.findAttemptsForQuizAndUser(quiz._id, me._id); // rule 10
+    return { attempts, canAnswerAgain: canStillAnswer(quiz, attempts) };
+  };
 
   const findMyAttempts = async (req, res) => {
     const quiz = await loadVisibleQuiz(req, res, req.params.qid);
     if (!quiz) return;
-    const attempts = await myAttempts(req, quiz);
-    res.json(attempts.map((attempt) => attemptView(attempt, quiz)));
+    const { attempts, canAnswerAgain } = await myAttempts(req, quiz);
+    res.json(attempts.map((attempt) => attemptView(attempt, quiz, canAnswerAgain)));
   };
 
   const findMyLatestAttempt = async (req, res) => {
     const quiz = await loadVisibleQuiz(req, res, req.params.qid);
     if (!quiz) return;
-    const latest = isFaculty(currentUserOf(req))
-      ? previewsForQuiz(req, quiz._id).at(-1)
-      : await dao.findLatestAttempt(quiz._id, currentUserOf(req)._id); // rule 10
+    const { attempts, canAnswerAgain } = await myAttempts(req, quiz);
+    const latest = attempts.at(-1);
     if (!latest) {
       res.status(404).json({ message: "No attempts for this quiz yet" });
       return;
     }
-    res.json(attemptView(latest, quiz));
+    res.json(attemptView(latest, quiz, canAnswerAgain));
   };
 
   app.post("/api/quizzes/:qid/attempts", requireSignedIn, startAttempt);

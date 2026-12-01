@@ -109,10 +109,72 @@ gets them with the answers stripped and without `accessCode`, and only for publi
 | GET | `/api/quizzes/:qid/attempts` | my attempts, oldest first |
 | GET | `/api/quizzes/:qid/attempts/latest` | my latest attempt (404 if none) |
 
-Every attempt response carries `questions`: stripped while in progress, full once submitted.
-FACULTY Preview uses the same attempt routes but is kept in the session, not in `attempts`.
+Every attempt response carries `questions`. While the attempt is in progress they are always
+stripped. A submitted attempt gets the full questions (with the correct answers) only when
+both of these hold (contract §5; `revealsCorrectAnswers` in `Kambaz/Quizzes/projection.ts`,
+checked on every response):
+
+1. **Show Correct Answers** allows it:
+
+   | `showCorrectAnswers` | Allows the correct answers |
+   | --- | --- |
+   | `Immediately` (default, also when unset) | yes |
+   | `After Due Date` | only once `dueDate` has passed (no `dueDate` = not yet); appears without resubmitting |
+   | `Never` | no |
+
+   Any other value is rejected with 400.
+
+2. **The student can no longer answer the quiz** (`canStillAnswer`), so the answers cannot be
+   copied into another attempt. That is the case when either
+   - all attempts are used: their attempts for this quiz ≥ the limit (1 without Multiple
+     Attempts, otherwise `howManyAttempts`), or
+   - the quiz is closed: `untilDate` has passed, so the attempts left can never be started
+     (rule 7) and hiding the answers would only punish the student.
+
+   An attempt still in progress always counts as "can still answer": it can be submitted,
+   so the earlier attempts stay hidden until it is.
+
+The second condition sits on top of the setting and never replaces it: a closed quiz set to
+`After Due Date` with `dueDate` still ahead shows nothing. Because both are checked on every
+response, the answers appear on all of the student's attempts the moment the last one is
+submitted (or the quiz closes), and disappear again if the faculty allows another attempt.
+Whatever happens, the score and the attempt's own `answers[].correct` / `pointsEarned` are
+always returned: students always see what they got right and wrong, just not what the right
+answer was.
+
+FACULTY Preview uses the same attempt routes but is kept in the session, not in `attempts`,
+so there are no attempts to count: a preview counts as "can no longer answer" and follows
+`showCorrectAnswers` alone.
 
 Passwords are never returned (`select: false`). Bad input (validation error, duplicate
 username) responds 400 with `{ message }`.
 
 Signed-in requests from the React app must use `axios.create({ withCredentials: true })`.
+
+## Tests
+
+`scripts/` holds end-to-end checks that talk to a running server with `curl`. Each one makes
+its own throwaway `e2e_*` users, course and quizzes and deletes them at the end, even if a
+check fails halfway. They need `curl`, `python3` and `mongosh`.
+
+| Script | Covers |
+| --- | --- |
+| `scripts/e2e.sh` | contract §3 rules 1–10, grading, faculty preview not stored |
+| `scripts/e2e2.sh` | quiz list filtering, `/questions` projection, question CRUD, deleting a quiz deletes its attempts |
+| `scripts/e2e3.sh` | course / module / assignment writes need the session cookie (401 without), reads do not |
+| `scripts/e2e4.sh` | correct answers after submitting: Immediately / After Due Date / Never, bad value, hidden while the student can still answer (attempts left, attempt open), shown once the quiz closes, preview |
+
+```bash
+npm run dev                # in another terminal; local kambaz DB on :4000
+scripts/e2e.sh             # each script exits non-zero if any check fails
+```
+
+To keep your own data out of it, point the server and the scripts at a scratch database.
+`MONGO_URI` must be the database the server is using, since a few checks count documents directly:
+
+```bash
+DATABASE_CONNECTION_STRING=mongodb://127.0.0.1:27017/kambaz_test PORT=4100 npx tsx index.ts
+API=http://localhost:4100/api MONGO_URI=mongodb://127.0.0.1:27017/kambaz_test scripts/e2e4.sh
+```
+
+The scratch database needs the seed data first (see [Seed data](#seed-data)).

@@ -8,6 +8,8 @@ import { v4 as uuidv4 } from "uuid";
 export const QUESTION_TYPES = ["MULTIPLE_CHOICE", "TRUE_FALSE", "FILL_IN_BLANK"];
 export const QUIZ_TYPES = ["GRADED_QUIZ", "PRACTICE_QUIZ", "GRADED_SURVEY", "UNGRADED_SURVEY"];
 export const ASSIGNMENT_GROUPS = ["QUIZZES", "EXAMS", "ASSIGNMENTS", "PROJECT"];
+// The values the client's Details editor offers. Enforced in Quizzes/projection.ts.
+export const SHOW_CORRECT_ANSWERS = ["Immediately", "After Due Date", "Never"];
 
 // Every choice has its own _id: answers are matched by choice _id, never by array index,
 // because Shuffle Answers shows the choices in a different order than they are stored (rule 8).
@@ -43,7 +45,7 @@ const quizSchema = new mongoose.Schema(
     timeLimit: { type: Number, default: 20, min: 0 }, // minutes, 0 = no limit
     multipleAttempts: { type: Boolean, default: false },
     howManyAttempts: { type: Number, default: 1, min: 1 },
-    showCorrectAnswers: String,
+    showCorrectAnswers: { type: String, enum: SHOW_CORRECT_ANSWERS, default: "Immediately" },
     accessCode: { type: String, default: "" },
     oneQuestionAtATime: { type: Boolean, default: true },
     webcamRequired: { type: Boolean, default: false }, // stored and shown only (§7)
